@@ -25,12 +25,14 @@ class MyCycleScreen extends ConsumerStatefulWidget {
 class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
   late DateTime _selectedDate;
   DateTime? _selectedDay;
+  late DateTime _cachedToday; // Cache today's date to avoid infinite rebuilds
   final Logger _logger = Logger();
 
   @override
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
+    _cachedToday = DateTime.now(); // Cache today once on init
   }
 
   /// Public method to show the cycle input dialog
@@ -334,10 +336,11 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
     // Watch phase definitions from database
     final phaseDefsAsync = ref.watch(phase_providers.phaseDefinitionsProvider);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.screenPadding),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Scaffold(
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.screenPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Month selector
           MonthSelector(
@@ -346,17 +349,16 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
             onNextMonth: _nextMonth,
           ),
 
-          // Calendar grid - Watch current cycle to display phases
+          // Calendar grid - Watch all cycles for historical phase display
           phaseDefsAsync.when(
             data: (phaseDefs) {
-              return ref.watch(cycle_providers.currentCycleProvider).when(
-                data: (cycle) {
+              return ref.watch(cycle_providers.allUserCyclesProvider).when(
+                data: (allCycles) {
                   return CycleCalendarGrid(
                     selectedDate: _selectedDate,
                     selectedDay: _selectedDay,
                     onDayTapped: _onDayTapped,
-                    cycleStartDate: cycle?.startDate,
-                    cycleLength: cycle?.length ?? 28,
+                    allCycles: allCycles.map((c) => (startDate: c.startDate, length: c.length ?? 28)).toList(),
                   );
                 },
                 loading: () => const Center(
@@ -379,10 +381,12 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
             ),
           ),
 
-          // Cycle info cards
+          // Cycle info cards - supports both current and historical cycles
           phaseDefsAsync.when(
             data: (phaseDefs) {
-              return ref.watch(cycle_providers.currentCycleProvider).when(
+              // Watch the cycle for the selected date (or cached today if none selected)
+              final displayDate = _selectedDay ?? _cachedToday;
+              return ref.watch(cycle_providers.cycleForDateProvider(displayDate)).when(
                 data: (cycle) {
                   if (cycle == null) {
                     return Center(
@@ -412,7 +416,6 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
                   }
 
                   // Use selected day or today
-                  final displayDate = _selectedDay ?? DateTime.now();
                   final cycleDay = _calculateCycleDayForDate(displayDate, cycle.startDate, cycle.length ?? 28);
                   
                   // Get phase from database definitions
@@ -432,8 +435,7 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
                   final phaseColor = PhaseColorMap.getColor(displayPhase);
 
                   // Watch daily template from database
-                  final templateDate = _selectedDay ?? DateTime.now();
-                  final normalizedDate = DateTime(templateDate.year, templateDate.month, templateDate.day);
+                  final normalizedDate = DateTime(displayDate.year, displayDate.month, displayDate.day);
                   final templateAsync = ref.watch(
                     dailyTemplateProvider(('My Cycle', normalizedDate)),
                   );
@@ -517,6 +519,7 @@ class _MyCycleScreenState extends ConsumerState<MyCycleScreen> {
             error: (err, stack) => Text('Error loading phases: $err'),
           ),
         ],
+      ),
       ),
     );
   }

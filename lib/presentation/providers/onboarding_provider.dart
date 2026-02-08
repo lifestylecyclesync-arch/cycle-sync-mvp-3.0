@@ -108,7 +108,30 @@ final needsOnboardingProvider = FutureProvider.autoDispose<bool>((ref) async {
   }
 
   final onboardingCompleted = await ref.watch(onboardingStatusProvider.future);
-  return !onboardingCompleted; // Needs onboarding if NOT completed
+  
+  // If onboarding not completed, they need it
+  if (!onboardingCompleted) {
+    return true;
+  }
+
+  // Also check if they have cycle data (last_period_date)
+  // If they skipped or data is missing, show onboarding again
+  try {
+    final response = await SupabaseConfig.client
+        .from('user_profiles')
+        .select('last_period_date')
+        .eq('id', user.id)
+        .maybeSingle();
+
+    if (response == null) {
+      return true; // No profile, needs onboarding
+    }
+
+    final lastPeriodDate = response['last_period_date'];
+    return lastPeriodDate == null; // Needs onboarding if no cycle data
+  } catch (e) {
+    return false; // If error, don't force onboarding
+  }
 });
 
 /// Provider to get user's cycle data from profile

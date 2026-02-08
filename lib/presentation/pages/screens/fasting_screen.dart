@@ -23,11 +23,13 @@ class FastingScreen extends ConsumerStatefulWidget {
 class _FastingScreenState extends ConsumerState<FastingScreen> {
   late DateTime _selectedDate;
   DateTime? _selectedDay;
+  late DateTime _cachedToday;
 
   @override
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
+    _cachedToday = DateTime.now();
   }
 
   void _previousMonth() {
@@ -68,17 +70,16 @@ class _FastingScreenState extends ConsumerState<FastingScreen> {
             onNextMonth: _nextMonth,
           ),
 
-          // Calendar grid - Watch current cycle to display phases
+          // Calendar grid - Watch all cycles for historical phase display
           phaseDefsAsync.when(
             data: (phaseDefs) {
-              return ref.watch(cycle_providers.currentCycleProvider).when(
-                data: (cycle) {
+              return ref.watch(cycle_providers.allUserCyclesProvider).when(
+                data: (allCycles) {
                   return CycleCalendarGrid(
                     selectedDate: _selectedDate,
                     selectedDay: _selectedDay,
                     onDayTapped: _onDayTapped,
-                    cycleStartDate: cycle?.startDate,
-                    cycleLength: cycle?.length ?? 28,
+                    allCycles: allCycles.map((c) => (startDate: c.startDate, length: c.length ?? 28)).toList(),
                   );
                 },
                 loading: () => const Center(
@@ -118,7 +119,7 @@ class _FastingScreenState extends ConsumerState<FastingScreen> {
                   }
 
                   // Use selected day or today
-                  final displayDate = _selectedDay ?? DateTime.now();
+                  final displayDate = _selectedDay ?? _cachedToday;
                   final normalizedDate = DateTime(displayDate.year, displayDate.month, displayDate.day);
                   final normalizedStart = DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
                   final daysSinceStart = normalizedDate.difference(normalizedStart).inDays;
@@ -148,7 +149,7 @@ class _FastingScreenState extends ConsumerState<FastingScreen> {
 
                       // Watch daily template from database
                       // Use normalized date (midnight) to avoid constant rebuilds
-                      final templateDate = _selectedDay ?? DateTime.now();
+                      final templateDate = _selectedDay ?? _cachedToday;
                       final normalizedDate = DateTime(templateDate.year, templateDate.month, templateDate.day);
                       final templateAsync = ref.watch(
                         dailyTemplateProvider(('Fasting', normalizedDate)),

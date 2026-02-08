@@ -346,6 +346,125 @@ final activeCycleProvider = FutureProvider.autoDispose<CycleData?>((ref) async {
   }
 });
 
+/// Get cycle for a specific date (supports historical cycles)
+/// Returns the active cycle that covers the given date
+final cycleForDateProvider = FutureProvider.autoDispose
+    .family<CycleData?, DateTime>((ref, date) async {
+  final allCycles = await ref.watch(allUserCyclesProvider.future);
+  
+  if (allCycles.isEmpty) {
+    _logger.d('ℹ️ No cycles available for date: $date');
+    return null;
+  }
+
+  // Normalize date to midnight
+  final normalizedDate = DateTime(date.year, date.month, date.day);
+
+  // Find the most recent cycle that started before or on this date
+  CycleData? matchingCycle;
+  for (final cycle in allCycles) {
+    final normalizedStart = DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
+    final daysSinceStart = normalizedDate.difference(normalizedStart).inDays;
+    
+    // If date is on or after this cycle start
+    if (daysSinceStart >= 0) {
+      // If this is the first match or more recent than the previous match
+      if (matchingCycle == null) {
+        matchingCycle = cycle;
+      } else {
+        final prevStart = DateTime(matchingCycle.startDate.year, matchingCycle.startDate.month, matchingCycle.startDate.day);
+        if (normalizedStart.isAfter(prevStart)) {
+          matchingCycle = cycle;
+        }
+      }
+    }
+  }
+  
+  if (matchingCycle != null) {
+    _logger.i('✅ Found cycle for date $date: start=${matchingCycle.startDate}');
+  } else {
+    _logger.d('ℹ️ No cycle found for date $date');
+  }
+  
+  return matchingCycle;
+});
+
+/// Get cycle day for a specific date
+/// Returns the day number within the cycle (1-28 etc)
+final cycleDayForDateProvider = FutureProvider.autoDispose
+    .family<int, DateTime>((ref, date) async {
+  final cycle = await ref.watch(cycleForDateProvider(date).future);
+  if (cycle == null) return 0;
+
+  final normalizedDate = DateTime(date.year, date.month, date.day);
+  final normalizedStart = DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
+  
+  final daysSinceStart = normalizedDate.difference(normalizedStart).inDays;
+  if (daysSinceStart < 0) return 0;
+  
+  final cycleLength = cycle.length ?? 28;
+  return (daysSinceStart % cycleLength) + 1;
+});
+
+/// Get phase for a specific date
+/// Returns the phase name for the given date
+final phaseForDateProvider = FutureProvider.autoDispose
+    .family<String, DateTime>((ref, date) async {
+  final dayOfCycle = await ref.watch(cycleDayForDateProvider(date).future);
+  
+  if (dayOfCycle <= 0) return 'Unknown';
+  if (dayOfCycle <= 5) return 'Menstrual';
+  if (dayOfCycle <= 12) return 'Follicular';
+  if (dayOfCycle <= 15) return 'Ovulation';
+  return 'Luteal';
+});
+
+/// Get all cycles (active and inactive) for history
+/// Returns all cycles including historical ones
+final allUserCyclesProvider = FutureProvider.autoDispose<List<CycleData>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null) {
+    _logger.d('ℹ️ No user to fetch cycles for');
+    return [];
+  }
+
+  try {
+    _logger.d('📥 Fetching all cycles for user: ${user.id}');
+
+    final response = await SupabaseConfig.client
+        .from('cycles')
+        .select()
+        .eq('user_id', user.id)
+        .order('start_date', ascending: false) // Most recent first
+        .timeout(const Duration(seconds: 10));
+
+    if (response == null || (response is List && response.isEmpty)) {
+      _logger.d('ℹ️ No cycles found for user');
+      return [];
+    }
+
+    final cycles = (response as List).map((data) {
+      final startDate = DateTime.parse(data['start_date'] as String);
+      return CycleData(
+        id: data['id'] as String,
+        userId: data['user_id'] as String,
+        startDate: startDate,
+        length: (data['cycle_length'] as int?) ?? 28,
+        phase: '',
+        dayOfCycle: 0,
+        createdAt: DateTime.parse(data['created_at'] as String),
+        updatedAt: DateTime.parse(data['updated_at'] as String),
+      );
+    }).toList();
+
+    _logger.i('✅ Loaded ${cycles.length} cycles for calendar view');
+    return cycles;
+  } catch (e) {
+    _logger.e('❌ Error fetching cycles: $e');
+    return [];
+  }
+});
+
 /// Get cycle history provider
 /// Returns the active cycle for a specific month from the cycles table
 final cycleHistoryProvider = FutureProvider.autoDispose
