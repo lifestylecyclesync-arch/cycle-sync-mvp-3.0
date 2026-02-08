@@ -6,6 +6,12 @@ import 'package:cycle_sync_mvp_2/presentation/widgets/dynamic_fab.dart';
 import 'package:cycle_sync_mvp_2/presentation/widgets/fitness_log_dialog.dart';
 import 'package:cycle_sync_mvp_2/presentation/widgets/diet_log_dialog.dart';
 import 'package:cycle_sync_mvp_2/presentation/widgets/fasting_log_dialog.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/period_tracking_actions_modal.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/modals/period_started_modal.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/modals/period_ended_modal.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/modals/daily_logging_modal.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/modals/edit_period_modal.dart';
+import 'package:cycle_sync_mvp_2/presentation/widgets/modals/edit_cycle_settings_modal.dart';
 import 'package:cycle_sync_mvp_2/presentation/pages/screens/my_cycle_screen.dart';
 import 'package:cycle_sync_mvp_2/presentation/pages/screens/fitness_screen.dart';
 import 'package:cycle_sync_mvp_2/presentation/pages/screens/diet_screen.dart';
@@ -106,15 +112,43 @@ class _AppShellState extends ConsumerState<AppShell> {
           ],
         ),
       ),
-      floatingActionButton: DynamicFAB(
-        tabIndex: _currentTabIndex,
-        onPressed: _handleFabPress,
-      ),
+      floatingActionButton: _currentTabIndex == 0
+          ? FloatingActionButton(
+              onPressed: () {
+                showPeriodTrackingModal(
+                  context,
+                  onPeriodStarted: () =>
+                      _showModal(context, const PeriodStartedModal()),
+                  onPeriodEnded: () =>
+                      _showModal(context, const PeriodEndedModal()),
+                  onDailyLogging: () =>
+                      _showModal(context, const DailyLoggingModal()),
+                  onEditPeriod: () =>
+                      _showModal(context, const EditPeriodModal()),
+                  onEditCycleSettings: () =>
+                      _showModal(context, const EditCycleSettingsModal()),
+                );
+              },
+              child: const Icon(Icons.add),
+            )
+          : DynamicFAB(
+              tabIndex: _currentTabIndex,
+              onPressed: _handleFabPress,
+            ),
       bottomNavigationBar: MainBottomNav(
         currentIndex: _currentTabIndex,
         itemCount: 5,
         onTap: _handleTabChange,
       ),
+    );
+  }
+
+  void _showModal(BuildContext context, Widget modal) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: false,
+      useSafeArea: true,
+      builder: (context) => modal,
     );
   }
 }

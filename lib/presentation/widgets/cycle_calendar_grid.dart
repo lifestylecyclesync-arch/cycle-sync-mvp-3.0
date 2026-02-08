@@ -27,7 +27,7 @@ class PhaseColorMap {
 }
 
 /// Cycle Calendar Grid Component
-/// Displays calendar grid with cycle phase information from active cycle
+/// Displays calendar grid with cycle phase information, supports historical cycles
 class CycleCalendarGrid extends StatelessWidget {
   /// Selected month/year for the calendar
   final DateTime selectedDate;
@@ -38,14 +38,17 @@ class CycleCalendarGrid extends StatelessWidget {
   /// Currently selected day (optional)
   final DateTime? selectedDay;
 
-  /// Active cycle start date (to calculate phases)
+  /// Active cycle start date (to calculate phases) - DEPRECATED, use cycles instead
   final DateTime? cycleStartDate;
 
-  /// Cycle length in days (default 28)
+  /// Cycle length in days (default 28) - DEPRECATED, use cycles instead
   final int cycleLength;
 
   /// Phase definitions: [(name, dayStart, dayEnd), ...]
   final List<(String, int, int)> phases;
+
+  /// All user cycles (active and inactive) for historical support
+  final List<({DateTime startDate, int length})>? allCycles;
 
   const CycleCalendarGrid({
     super.key,
@@ -60,21 +63,53 @@ class CycleCalendarGrid extends StatelessWidget {
       ('Ovulation', 13, 15),
       ('Luteal', 16, 28),
     ],
+    this.allCycles,
   });
+
+  /// Find which cycle a date belongs to
+  ({DateTime startDate, int length})? _getCycleForDate(DateTime date) {
+    if (allCycles == null || allCycles!.isEmpty) {
+      // Fallback to single cycle if history not provided
+      if (cycleStartDate == null) return null;
+      return (startDate: cycleStartDate!, length: cycleLength);
+    }
+
+    // Normalize date to midnight
+    final normalizedDate = DateTime(date.year, date.month, date.day);
+
+    // Find the most recent cycle that started before or on this date
+    ({DateTime startDate, int length})? matchingCycle;
+    for (final cycle in allCycles!) {
+      final normalizedStart = DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
+      final daysSinceStart = normalizedDate.difference(normalizedStart).inDays;
+      
+      // If date is on or after this cycle start
+      if (daysSinceStart >= 0) {
+        // If this is the first match or more recent than the previous match
+        if (matchingCycle == null || 
+            normalizedStart.isAfter(DateTime(matchingCycle.startDate.year, matchingCycle.startDate.month, matchingCycle.startDate.day))) {
+          matchingCycle = cycle;
+        }
+      }
+    }
+    
+    return matchingCycle;
+  }
 
   /// Get cycle day number for a given calendar date
   int _getCycleDayForDate(DateTime date) {
-    if (cycleStartDate == null) return 0;
+    final cycle = _getCycleForDate(date);
+    if (cycle == null) return 0;
     
     // Normalize both dates to midnight to avoid timezone issues
     final normalizedDate = DateTime(date.year, date.month, date.day);
-    final normalizedStart = DateTime(cycleStartDate!.year, cycleStartDate!.month, cycleStartDate!.day);
+    final normalizedStart = DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
     
     final daysSinceStart = normalizedDate.difference(normalizedStart).inDays;
     if (daysSinceStart < 0) return 0; // Before cycle start
     
-    // Calculate day of cycle (1-based, wraps around after cycleLength)
-    return (daysSinceStart % cycleLength) + 1;
+    // Calculate day of cycle (1-based, wraps around after cycle length)
+    return (daysSinceStart % cycle.length) + 1;
   }
 
   /// Get phase name for a given cycle day
