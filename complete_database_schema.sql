@@ -69,12 +69,32 @@ CREATE TABLE user_profiles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID UNIQUE NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   name VARCHAR(255),
+  email VARCHAR(255),
+  display_name VARCHAR(255),
   cycle_length INTEGER DEFAULT 28 CHECK (cycle_length >= 20 AND cycle_length <= 40),
   menstrual_length INTEGER DEFAULT 5 CHECK (menstrual_length >= 2 AND menstrual_length <= 10),
   last_period_date TIMESTAMP WITH TIME ZONE,
+  lifestyle_areas TEXT[] DEFAULT '{}',
   avatar_url TEXT,
+  onboarding_completed BOOLEAN DEFAULT false,
+  onboarding_completed_at TIMESTAMP WITH TIME ZONE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- ============================================================================
+-- 2.5 CYCLES TABLE (Tracks period cycles with start/end dates and active status)
+-- ============================================================================
+
+CREATE TABLE cycles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  start_date TIMESTAMP WITH TIME ZONE NOT NULL,
+  end_date TIMESTAMP WITH TIME ZONE,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  UNIQUE(user_id, start_date, is_active)
 );
 
 -- ============================================================================
@@ -167,6 +187,8 @@ CREATE TABLE fasting_logs (
 -- ============================================================================
 
 CREATE INDEX idx_user_profiles_user_id ON user_profiles(user_id);
+CREATE INDEX idx_cycles_user_id ON cycles(user_id);
+CREATE INDEX idx_cycles_start_date ON cycles(start_date);
 CREATE INDEX idx_lifestyle_areas_user_id ON lifestyle_areas(user_id);
 CREATE INDEX idx_daily_notes_user_id ON daily_notes(user_id);
 CREATE INDEX idx_daily_notes_date ON daily_notes(note_date);
@@ -182,68 +204,241 @@ CREATE INDEX idx_fasting_logs_user_id ON fasting_logs(user_id);
 CREATE INDEX idx_fasting_logs_date ON fasting_logs(fasting_date);
 
 -- ============================================================================
--- 6. ROW LEVEL SECURITY
+-- 6. ROW LEVEL SECURITY (ENABLED FOR ALL TABLES)
 -- ============================================================================
 
--- Reference tables - NO RLS (public data)
-ALTER TABLE cycle_phases DISABLE ROW LEVEL SECURITY;
-ALTER TABLE lifestyle_categories DISABLE ROW LEVEL SECURITY;
-ALTER TABLE cycle_phase_recommendations DISABLE ROW LEVEL SECURITY;
+-- ============================================================================
+-- 6.1 REFERENCE TABLES - RLS ENABLED WITH PERMISSIVE SELECT
+-- ============================================================================
+-- These are public lookup/reference tables that all authenticated users can read
+-- Contains educational content (cycle phases, categories, recommendations)
 
--- User profile - DISABLE RLS (simple approach - authenticated users only)
-ALTER TABLE user_profiles DISABLE ROW LEVEL SECURITY;
+ALTER TABLE cycle_phases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE lifestyle_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cycle_phase_recommendations ENABLE ROW LEVEL SECURITY;
 
--- User data tables - ENABLE RLS
+-- Allow all authenticated users to READ reference data (public lookup tables)
+CREATE POLICY "cycle_phases_select_authenticated"
+  ON cycle_phases FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "lifestyle_categories_select_authenticated"
+  ON lifestyle_categories FOR SELECT TO authenticated USING (true);
+
+CREATE POLICY "cycle_phase_recommendations_select_authenticated"
+  ON cycle_phase_recommendations FOR SELECT TO authenticated USING (true);
+
+-- Prevent any modifications to reference data
+CREATE POLICY "cycle_phases_deny_insert"
+  ON cycle_phases FOR INSERT TO authenticated WITH CHECK (false);
+
+CREATE POLICY "cycle_phases_deny_update"
+  ON cycle_phases FOR UPDATE TO authenticated USING (false);
+
+CREATE POLICY "cycle_phases_deny_delete"
+  ON cycle_phases FOR DELETE TO authenticated USING (false);
+
+CREATE POLICY "lifestyle_categories_deny_insert"
+  ON lifestyle_categories FOR INSERT TO authenticated WITH CHECK (false);
+
+CREATE POLICY "lifestyle_categories_deny_update"
+  ON lifestyle_categories FOR UPDATE TO authenticated USING (false);
+
+CREATE POLICY "lifestyle_categories_deny_delete"
+  ON lifestyle_categories FOR DELETE TO authenticated USING (false);
+
+CREATE POLICY "cycle_phase_recommendations_deny_insert"
+  ON cycle_phase_recommendations FOR INSERT TO authenticated WITH CHECK (false);
+
+CREATE POLICY "cycle_phase_recommendations_deny_update"
+  ON cycle_phase_recommendations FOR UPDATE TO authenticated USING (false);
+
+CREATE POLICY "cycle_phase_recommendations_deny_delete"
+  ON cycle_phase_recommendations FOR DELETE TO authenticated USING (false);
+
+-- ============================================================================
+-- 6.2 USER-SPECIFIC TABLES - RLS ENABLED WITH STRICT USER ISOLATION
+-- ============================================================================
+-- All user data tables enforce user_id = auth.uid() to ensure data isolation
+
+-- USER PROFILES
+ALTER TABLE user_profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "user_profiles_select_own"
+  ON user_profiles FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "user_profiles_insert_own"
+  ON user_profiles FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_profiles_update_own"
+  ON user_profiles FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+-- CYCLES
+ALTER TABLE cycles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "cycles_select_own"
+  ON cycles FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "cycles_insert_own"
+  ON cycles FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "cycles_update_own"
+  ON cycles FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "cycles_delete_own"
+  ON cycles FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- LIFESTYLE AREAS
 ALTER TABLE lifestyle_areas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "lifestyle_areas_select_own"
+  ON lifestyle_areas FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "lifestyle_areas_insert_own"
+  ON lifestyle_areas FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "lifestyle_areas_update_own"
+  ON lifestyle_areas FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "lifestyle_areas_delete_own"
+  ON lifestyle_areas FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- DAILY NOTES
 ALTER TABLE daily_notes ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "daily_notes_select_own"
+  ON daily_notes FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "daily_notes_insert_own"
+  ON daily_notes FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "daily_notes_update_own"
+  ON daily_notes FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "daily_notes_delete_own"
+  ON daily_notes FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- CYCLE CALCULATIONS
 ALTER TABLE cycle_calculations ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "cycle_calculations_select_own"
+  ON cycle_calculations FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "cycle_calculations_insert_own"
+  ON cycle_calculations FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "cycle_calculations_update_own"
+  ON cycle_calculations FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "cycle_calculations_delete_own"
+  ON cycle_calculations FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- USER DAILY SELECTIONS
 ALTER TABLE user_daily_selections ENABLE ROW LEVEL SECURITY;
 
--- Logging tables - ENABLE RLS
+CREATE POLICY "user_daily_selections_select_own"
+  ON user_daily_selections FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "user_daily_selections_insert_own"
+  ON user_daily_selections FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_daily_selections_update_own"
+  ON user_daily_selections FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_daily_selections_delete_own"
+  ON user_daily_selections FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- ============================================================================
+-- 6.3 LOGGING TABLES - RLS ENABLED WITH STRICT USER ISOLATION
+-- ============================================================================
+
+-- FITNESS LOGS
 ALTER TABLE fitness_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "fitness_logs_select_own"
+  ON fitness_logs FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "fitness_logs_insert_own"
+  ON fitness_logs FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "fitness_logs_update_own"
+  ON fitness_logs FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "fitness_logs_delete_own"
+  ON fitness_logs FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- DIET LOGS
 ALTER TABLE diet_logs ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "diet_logs_select_own"
+  ON diet_logs FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+CREATE POLICY "diet_logs_insert_own"
+  ON diet_logs FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "diet_logs_update_own"
+  ON diet_logs FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "diet_logs_delete_own"
+  ON diet_logs FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+-- FASTING LOGS
 ALTER TABLE fasting_logs ENABLE ROW LEVEL SECURITY;
 
--- ============================================================================
--- 7. RLS POLICIES - User Profiles
--- ============================================================================
--- (No policies needed - RLS is disabled for simplicity)
+CREATE POLICY "fasting_logs_select_own"
+  ON fasting_logs FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
 
--- ============================================================================
--- 8. RLS POLICIES - User Data Tables
--- ============================================================================
+CREATE POLICY "fasting_logs_insert_own"
+  ON fasting_logs FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
 
--- lifestyle_areas - all operations for own data
-CREATE POLICY "lifestyle_areas_auth_users"
-  ON lifestyle_areas FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "fasting_logs_update_own"
+  ON fasting_logs FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
 
--- daily_notes - all operations for own data
-CREATE POLICY "daily_notes_auth_users"
-  ON daily_notes FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- cycle_calculations - all operations for own data
-CREATE POLICY "cycle_calculations_auth_users"
-  ON cycle_calculations FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- user_daily_selections - all operations for own data
-CREATE POLICY "user_daily_selections_auth_users"
-  ON user_daily_selections FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- ============================================================================
--- 9. RLS POLICIES - Logging Tables
--- ============================================================================
-
--- fitness_logs - all operations for own data
-CREATE POLICY "fitness_logs_auth_users"
-  ON fitness_logs FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- diet_logs - all operations for own data
-CREATE POLICY "diet_logs_auth_users"
-  ON diet_logs FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- fasting_logs - all operations for own data
-CREATE POLICY "fasting_logs_auth_users"
-  ON fasting_logs FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "fasting_logs_delete_own"
+  ON fasting_logs FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
 
 -- ============================================================================
 -- 10. REFERENCE DATA
@@ -373,6 +568,7 @@ $$ LANGUAGE plpgsql STABLE;
 
 -- Grant permissions on all tables to authenticated users
 GRANT ALL ON public.user_profiles TO authenticated;
+GRANT ALL ON public.cycles TO authenticated;
 GRANT ALL ON public.lifestyle_areas TO authenticated;
 GRANT ALL ON public.daily_notes TO authenticated;
 GRANT ALL ON public.cycle_calculations TO authenticated;

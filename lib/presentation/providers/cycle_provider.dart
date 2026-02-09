@@ -60,7 +60,7 @@ class CycleData {
 }
 
 /// Current cycle provider
-/// Fetches cycle data from user_profiles table
+/// Fetches cycle data from cycles table (priority) or falls back to user_profiles
 final currentCycleProvider =
     FutureProvider.autoDispose<CycleData?>((ref) async {
   final user = ref.watch(currentUserProvider);
@@ -69,31 +69,49 @@ final currentCycleProvider =
   try {
     _logger.d('📥 Fetching cycle info for user: ${user.id}');
 
-    final response = await SupabaseConfig.client
-        .from('user_profiles')
+    // First, try to get the most recent active cycle from cycles table
+    final cyclesResponse = await SupabaseConfig.client
+        .from('cycles')
         .select()
-        .eq('id', user.id)
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .order('start_date', ascending: false)
+        .limit(1)
         .maybeSingle()
         .timeout(const Duration(seconds: 10));
 
-    if (response == null) {
-      _logger.d('ℹ️ No cycle profile found for user. Creating default...');
-      return null;
+    DateTime? cycleStartDate;
+    int cycleLength = 28;
+
+    // If we found an active cycle in cycles table, use it
+    if (cyclesResponse != null) {
+      _logger.d('✅ Found active cycle in cycles table');
+      cycleStartDate = DateTime.parse(cyclesResponse['start_date'] as String);
+    } else {
+      // Fall back to user_profiles last_period_date
+      _logger.d('ℹ️ No active cycle found, checking user_profiles');
+      final profileResponse = await SupabaseConfig.client
+          .from('user_profiles')
+          .select('last_period_date, cycle_length')
+          .eq('user_id', user.id)
+          .maybeSingle()
+          .timeout(const Duration(seconds: 10));
+
+      if (profileResponse != null) {
+        cycleStartDate = profileResponse['last_period_date'] != null
+            ? DateTime.parse(profileResponse['last_period_date'] as String)
+            : null;
+        cycleLength = (profileResponse['cycle_length'] as int?) ?? 28;
+      }
     }
 
-    // Convert user_profiles data to CycleData
-    final lastPeriodDate = response['last_period_date'] != null
-        ? DateTime.parse(response['last_period_date'] as String)
-        : null;
-    
-    if (lastPeriodDate == null) {
+    if (cycleStartDate == null) {
       _logger.d('ℹ️ No cycle start date set yet');
       return null;
     }
 
-    final cycleLength = (response['cycle_length'] as int?) ?? 28;
     final now = DateTime.now();
-    final daysSinceStart = now.difference(lastPeriodDate).inDays;
+    final daysSinceStart = now.difference(cycleStartDate).inDays;
     final dayOfCycle = (daysSinceStart % cycleLength) + 1;
 
     // Determine phase based on day of cycle (follows database table)
@@ -109,14 +127,14 @@ final currentCycleProvider =
     }
 
     final cycle = CycleData(
-      id: response['id'] as String,
+      id: cyclesResponse?['id'] as String? ?? 'unknown',
       userId: user.id,
-      startDate: lastPeriodDate,
+      startDate: cycleStartDate,
       length: cycleLength,
       phase: phase,
       dayOfCycle: dayOfCycle,
-      createdAt: DateTime.parse(response['created_at'] as String),
-      updatedAt: DateTime.parse(response['updated_at'] as String),
+      createdAt: DateTime.parse(cyclesResponse?['created_at'] as String? ?? DateTime.now().toIso8601String()),
+      updatedAt: DateTime.parse(cyclesResponse?['updated_at'] as String? ?? DateTime.now().toIso8601String()),
     );
 
     _logger.i(
@@ -438,7 +456,7 @@ final allUserCyclesProvider = FutureProvider.autoDispose<List<CycleData>>((ref) 
         .order('start_date', ascending: false) // Most recent first
         .timeout(const Duration(seconds: 10));
 
-    if (response == null || (response is List && response.isEmpty)) {
+    if ((response.isEmpty)) {
       _logger.d('ℹ️ No cycles found for user');
       return [];
     }

@@ -97,15 +97,17 @@ class AuthWrapper extends ConsumerWidget {
         if (isAuthenticated) {
           logger.i('👤 User authenticated: ${SupabaseConfig.currentUser?.email}');
           
-          // Check if user needs onboarding
-          final needsOnboarding = ref.watch(needsOnboardingProvider);
+          // Check which onboarding screen to show (if any)
+          final screenToShow = ref.watch(onboardingScreenToShowProvider);
           
-          return needsOnboarding.when(
-            data: (needsOnboarding) {
-              if (needsOnboarding) {
-                logger.i('🚀 User needs onboarding, starting at cycle data screen');
-                // Start at step 1 (Cycle Data) instead of step 0 (Welcome)
+          return screenToShow.when(
+            data: (screen) {
+              if (screen == 1) {
+                logger.i('🚀 User needs cycle data, showing Screen 2');
                 return const OnboardingScreen(startingStep: 1);
+              } else if (screen == 2) {
+                logger.i('🚀 User needs lifestyle selection, showing Screen 3');
+                return const OnboardingScreen(startingStep: 2);
               }
               
               logger.i('✅ User onboarding complete, showing main app');

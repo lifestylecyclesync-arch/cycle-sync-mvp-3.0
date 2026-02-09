@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cycle_sync_mvp_2/presentation/providers/cycle_provider.dart';
 import 'package:cycle_sync_mvp_2/core/config/supabase_config.dart';
 import 'package:cycle_sync_mvp_2/presentation/providers/auth_provider.dart';
+import 'package:cycle_sync_mvp_2/core/utils/cycle_consistency_validator.dart';
 import 'package:logger/logger.dart';
 
 class EditPeriodModal extends ConsumerStatefulWidget {
@@ -121,8 +122,16 @@ class _EditPeriodModalState extends ConsumerState<EditPeriodModal> {
                       'last_period_date': newDateString,
                       'updated_at': DateTime.now().toIso8601String(),
                     })
-                    .eq('id', user.id);
+                    .eq('user_id', user.id);
                 _logger.i('✅ User profiles updated');
+
+                // Validate consistency after update
+                _logger.i('🔍 Validating data consistency...');
+                final isConsistent = await CycleConsistencyValidator.validateConsistency(user.id);
+                if (!isConsistent) {
+                  _logger.w('⚠️ Warning: Data consistency check failed. Attempting to sync...');
+                  await CycleConsistencyValidator.syncProfileToCycle(user.id);
+                }
 
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(

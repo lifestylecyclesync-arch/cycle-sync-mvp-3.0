@@ -216,45 +216,38 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           ),
           const SizedBox(height: 60),
 
-          // Get Started Button
+          // Sign In Button
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: () => setState(() => _currentStep = 1),
+              onPressed: () {
+                // Navigate to sign in
+                Navigator.of(context).pushNamed('/signin');
+              },
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),
               child: const Text(
-                'Get Started',
+                'Sign In',
                 style: TextStyle(fontSize: 16),
               ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
-          // Sign in / Sign up options
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    // Navigate to sign in
-                    Navigator.of(context).pushNamed('/signin');
-                  },
-                  child: const Text('Sign In'),
-                ),
+          // Sign Up Button
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: () {
+                // Navigate to sign up
+                Navigator.of(context).pushNamed('/signup');
+              },
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    // Navigate to sign up
-                    Navigator.of(context).pushNamed('/signup');
-                  },
-                  child: const Text('Sign Up'),
-                ),
-              ),
-            ],
+              child: const Text('Sign Up'),
+            ),
           ),
         ],
       ),
