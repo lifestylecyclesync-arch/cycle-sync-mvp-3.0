@@ -20,7 +20,7 @@ final onboardingStatusProvider = FutureProvider.autoDispose<bool>((ref) async {
     final response = await SupabaseConfig.client
         .from('user_profiles')
         .select('onboarding_completed')
-        .eq('id', user.id)
+        .eq('user_id', user.id)
         .maybeSingle()
         .timeout(const Duration(seconds: 10));
 
@@ -68,7 +68,8 @@ final completeOnboardingProvider =
     final response = await SupabaseConfig.client
         .from('user_profiles')
         .upsert({
-          'id': user.id,
+          'user_id': user.id,
+          'name': user.userMetadata?['full_name'] ?? user.email ?? 'User',
           'email': user.email ?? '',
           'display_name': user.userMetadata?['display_name'] ?? user.email ?? 'User',
           'last_period_date': params.lastPeriodDate.toIso8601String().split('T')[0],
@@ -78,13 +79,31 @@ final completeOnboardingProvider =
           'onboarding_completed': true,
           'onboarding_completed_at': DateTime.now().toIso8601String(),
           'updated_at': DateTime.now().toIso8601String(),
-        })
+        }, onConflict: 'user_id')
         .select()
         .timeout(const Duration(seconds: 10));
 
     _logger.i('✅ Onboarding completed successfully');
     _logger.i('Response from Supabase: $response');
     _logger.i('✅ User profile upserted successfully');
+
+    // Create initial cycle entry
+    _logger.i('📝 Creating initial cycle entry for user');
+    await SupabaseConfig.client
+        .from('cycles')
+        .insert({
+          'user_id': user.id,
+          'start_date': params.lastPeriodDate.toIso8601String(),
+          'is_active': true,
+        })
+        .timeout(const Duration(seconds: 10))
+        .onError((error, stackTrace) {
+          // If cycle already exists, that's okay (UNIQUE constraint)
+          _logger.d('ℹ️ Cycle entry already exists or insertion skipped: $error');
+          return null;
+        });
+
+    _logger.i('✅ Cycle entry created successfully');
 
     // Invalidate the onboarding status provider so it refetches
     ref.invalidate(onboardingStatusProvider);
@@ -131,6 +150,56 @@ final needsOnboardingProvider = FutureProvider.autoDispose<bool>((ref) async {
     return lastPeriodDate == null; // Needs onboarding if no cycle data
   } catch (e) {
     return false; // If error, don't force onboarding
+  }
+});
+
+/// Provider to determine which onboarding screen to show (if any)
+/// Returns:
+/// - null: No onboarding needed, show main app
+/// - 1: Show Screen 2 (Cycle Data)
+/// - 2: Show Screen 3 (Lifestyle Selection)
+final onboardingScreenToShowProvider = FutureProvider.autoDispose<int?>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  
+  if (user == null) {
+    return null;
+  }
+
+  try {
+    final response = await SupabaseConfig.client
+        .from('user_profiles')
+        .select('onboarding_completed, last_period_date, lifestyle_areas')
+        .eq('user_id', user.id)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 10));
+
+    if (response == null) {
+      _logger.d('ℹ️ No user profile found, needs full onboarding');
+      return 1; // Show Screen 2 (Cycle Data)
+    }
+
+    final onboardingCompleted = response['onboarding_completed'] as bool? ?? false;
+    final lastPeriodDate = response['last_period_date'] as String?;
+    final lifestyleAreas = (response['lifestyle_areas'] as List?)?.cast<String>() ?? [];
+
+    // Case 1: Onboarding not completed at all
+    if (!onboardingCompleted) {
+      _logger.d('ℹ️ Onboarding not completed, show Screen 2');
+      return 1; // Show Screen 2 (Cycle Data)
+    }
+
+    // Case 2: Onboarding completed but has cycle data and NO lifestyle areas
+    if (lastPeriodDate != null && lifestyleAreas.isEmpty) {
+      _logger.d('ℹ️ Cycle data exists but no lifestyle areas, show Screen 3');
+      return 2; // Show Screen 3 (Lifestyle Selection)
+    }
+
+    // Case 3: Everything completed, show main app
+    _logger.d('✅ Onboarding complete, show main app');
+    return null;
+  } catch (e) {
+    _logger.e('❌ Error checking onboarding screen: $e');
+    return null; // Default to showing main app on error
   }
 });
 
